@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: bestiario-ded
+    runtime: python
+    buildCommand: pip install uv && uv sync --no-dev && uv run python sincronizar_banco.py
+    startCommand: uv run uvicorn web.app:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.12
