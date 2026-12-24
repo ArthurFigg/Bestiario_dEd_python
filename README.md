@@ -1,361 +1,117 @@
-# Bestiário de D&D 5e
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/capa-m.svg">
+  <img src="docs/capa.svg" width="100%" alt="Bestiário de D&amp;D 5e: 325 monstros para pesquisar, filtrar e comparar">
+</picture>
 
-![Python](https://img.shields.io/badge/Python-3.13-blue)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688)
-![Testes](https://img.shields.io/badge/testes-307%20passando-brightgreen)
+Site, API e menu de terminal para pesquisar os monstros de Dungeons & Dragons 5ª edição. Os dados vêm da API pública **Open5e** e ficam num **banco local**.
 
-Site, API JSON e ferramenta de terminal para pesquisar e analisar os monstros de
-Dungeons & Dragons 5ª edição. Os dados vêm da API pública **Open5e v2**, são
-normalizados em um banco SQLite local e ficam disponíveis por três superfícies
-diferentes — navegador, HTTP e linha de comando.
+`Python` · `FastAPI` · `SQLite` · `pandas` · `Jinja2` · `pytest`
 
-## Sobre
+![Aba Relatórios com filtros, resumo e tabela comparando os tipos de monstro](docs/relatorios.png)
 
-Projeto de estudo focado em consumo de API REST, modelagem relacional, extração de
-dados de texto livre e projeto de API HTTP. O escopo é fixado no documento
-**SRD 2014** da Open5e (`document__key=srd-2014`, 325 criaturas), o que elimina
-duplicatas de outras fontes e mantém o nome do monstro como chave primária.
+## O problema
 
-Duas ideias organizam o código:
+A ficha de um monstro tem muita informação dentro de texto corrido: dano, condições, testes de resistência. Assim é difícil responder perguntas como "quais monstros derrubam o alvo?" ou "que tipo aguenta mais dano?". Aqui esses dados viram **campos do banco**, que dá para filtrar e somar.
 
-- **Tudo vira dado consultável.** Cada ataque, efeito, tipo de dano e CD de
-  resistência é um campo no banco — não texto. Isso é feito por uma **extração
-  híbrida**, que combina os campos estruturados da API v2 com expressões regulares
-  sobre a descrição de cada ação.
-- **Duas superfícies, um núcleo.** O site (`web/`) e a API (`api/`) **não escrevem
-  SQL**: os dois chamam `bestiario/consultas.py`, que é o único lugar do projeto que
-  lê o banco. A camada de consulta não sabe se quem pergunta é um navegador, um
-  script ou o menu do terminal.
+## Como funciona
 
-## Funcionalidades
+```mermaid
+flowchart TD
+    A["API Open5e (SRD 2014)"] --> B["Lê campos prontos e extrai o resto do texto"]
+    B --> C["Banco SQLite"]
+    C --> D["consultas.py"]
+    D --> E["Site"]
+    D --> F["API JSON"]
+    D --> G["Terminal"]
+```
 
-### Site (`web/`)
+### Site
 
-Três abas, HTML renderizado no servidor, visual inspirado nos livros oficiais.
+- **Relatórios:** dez filtros, faixa de desafio, comparação por sete dimensões e seis atalhos prontos.
+- **Pesquisar:** coloca fichas lado a lado para comparar.
+- **Todos os monstros:** os 325 numa tabela que dá para ordenar.
 
-- **Relatórios** — construtor de análises por cliques: dez filtros nomeados em
-  português, com as opções vindas do vocabulário real do banco (e a contagem ao
-  lado), mais uma faixa de nível de desafio. Uma escolha por vez — ver os monstros,
-  ou comparar por uma de sete dimensões. Faixa de resumo sempre visível e seis
-  presets prontos.
-- **Pesquisar** — acumula fichas de monstros lado a lado, sem limite, para comparar.
-  A busca sugere nomes enquanto se digita (consumindo a própria API) e continua
-  funcionando como formulário comum sem JavaScript.
-- **Todos os monstros** — os 325 em tabela, com seis colunas ordenáveis pela URL.
+![Aba Pesquisar com as fichas do Adult Red Dragon e do Goblin lado a lado](docs/pesquisar.png)
 
-A navegação vai nos dois sentidos: o selo de uma ficha (`imune a fire`) abre o
-relatório já filtrado, e o resultado do relatório volta para a aba Pesquisar como
-filtros.
+### API
 
-### API JSON (`api/`)
-
-Seis endpoints somente-leitura em `/api/v1/`, erros em **RFC 7807**
-(`application/problem+json`) e documentação navegável em `/docs`.
+Seis endpoints só de leitura. A documentação para testar fica em `/docs`. O contrato está em [`openapi.yaml`](openapi.yaml).
 
 | Endpoint | O que devolve |
 |---|---|
 | `GET /api/v1/monstros` | Lista filtrada, ordenada e paginada |
-| `GET /api/v1/monstros/{nome}` | Ficha completa, com ações, ataques e efeitos aninhados |
-| `GET /api/v1/ataques` | Ataques individuais, ordenados por acerto ou dano |
-| `GET /api/v1/comparacoes` | Métricas agregadas por dimensão (tipo, ambiente, condição...) |
-| `GET /api/v1/resumo` | As seis métricas do recorte atual |
-| `GET /api/v1/vocabulario` | Valores válidos de cada filtro, lidos do banco |
+| `GET /api/v1/monstros/{nome}` | Ficha completa, com ações, ataques e efeitos |
+| `GET /api/v1/ataques` | Ataques, ordenados por acerto ou dano |
+| `GET /api/v1/comparacoes` | Médias por tipo, ambiente, condição e outras |
+| `GET /api/v1/resumo` | Seis números do recorte atual |
+| `GET /api/v1/vocabulario` | Valores aceitos em cada filtro |
 
-O contrato mora em [`openapi.yaml`](openapi.yaml) (OpenAPI 3.1) e é **verificado por
-teste**: caminhos, parâmetros, campos e status codes do esquema gerado pelo código
-são comparados com o arquivo commitado, barrando divergência silenciosa.
+### Terminal
 
-### Terminal (`main.py`)
+`uv run python main.py` abre um menu: busca por nome, filtro por tipo ou desafio, sincronização e sete relatórios.
 
-- **Busca por nome** — consulta a Open5e e registra o monstro no banco local.
-- **Filtro por tipo ou nível de desafio** — consulta o **banco primeiro** e só
-  recorre à API quando não há dado local; cada resultado é rotulado com a origem
-  (`[local]` ou `[API]`).
-- **Sincronização completa** — baixa os 325 monstros do SRD 2014 de forma
-  idempotente (re-sincronizar não duplica registros).
-- **Sete relatórios** via pandas + tabulate: mais resistentes, ataques mais
-  precisos, letalidade por tipo, monstros por ambiente, comparação entre tipos,
-  imunidade/resistência/vulnerabilidade a dano e condições mais impostas.
+## Decisões técnicas
 
-## Pré-requisitos
+| Decisão | Por quê |
+|---|---|
+| Só o `consultas.py` lê o banco | Site, API e relatórios mostram os mesmos números |
+| Dano tirado do texto da ação, com o campo da API como reserva | O campo de dano da API erra |
+| Um teste compara a API gerada com o `openapi.yaml` | A documentação não fica diferente do código sem ninguém ver |
+| Filtros com lista fixa de nomes e valores conferidos no banco | Um filtro inválido é recusado |
+| Sincronizar de novo não duplica registros | Dá para atualizar o banco quando quiser |
+| Site montado no servidor, sem etapa de build | Funciona como formulário comum, mesmo sem JavaScript |
 
-- **Python 3.13** — não precisa instalar manualmente; o `uv` baixa o interpretador
-  gerenciado.
-- **[uv](https://docs.astral.sh/uv/)** — gerenciador de pacotes e ambiente.
+## Como rodar
 
-A API Open5e é gratuita e sem autenticação: não há chaves nem variáveis de ambiente
-para configurar.
-
-## Instalação
+Precisa do [uv](https://docs.astral.sh/uv/). O projeto usa Python 3.13. A Open5e é gratuita e não pede chave.
 
 ```bash
 git clone https://github.com/ArthurFigg/Bestiario_dEd_python.git
 cd Bestiario_dEd_python
 uv sync
-```
-
-## Uso
-
-### 1. Popular o banco (obrigatório na primeira vez)
-
-O banco `bestiario_combate.db` é um artefato gerado em tempo de execução e não vem
-no repositório. Rode o menu e escolha a **opção 4**:
-
-```bash
-uv run python main.py
-```
-
-```
-1. Buscar e registrar por nome
-2. Buscar por tipo (local primeiro, API como fallback)
-3. Buscar por desafio (local primeiro, API como fallback)
-4. Sincronizar base completa no SQL     ← comece por aqui
-5. Ver relatórios
-6. Sair
-```
-
-A sincronização leva alguns minutos e traz 325 monstros, 1476 ações, 542 ataques,
-518 efeitos e as tabelas de lista. Enquanto o banco estiver vazio, o site abre uma
-página explicando o que fazer, em vez de quebrar.
-
-### 2. Subir o servidor — site e API juntos
-
-```bash
+uv run python sincronizar_banco.py
 uv run uvicorn web.app:app --reload
 ```
 
-| | |
-|---|---|
-| Site | http://127.0.0.1:8000/ |
-| Todos os monstros | http://127.0.0.1:8000/monstros |
-| API | http://127.0.0.1:8000/api/v1/monstros |
-| Documentação | http://127.0.0.1:8000/docs |
+O penúltimo comando baixa os monstros e cria o banco. Faça isso antes de usar o site. Depois abra `http://127.0.0.1:8000`.
 
-Para subir **só a API**, sem o site:
+Para subir só a API: `uv run uvicorn api.app:app --reload`.
 
-```bash
-uv run uvicorn api.app:app --reload
-```
+Para ver os relatórios no terminal: `uv run python -m bestiario.relatorios`.
 
-### 3. Relatórios no terminal, sem abrir o menu
-
-```bash
-uv run python -m bestiario.relatorios
-```
-
-## Arquitetura
-
-<!-- diagrama:inicio -->
-```mermaid
-flowchart LR
-    Open5e[("API Open5e v2<br/>SRD 2014")]
-
-    subgraph ingestao["Ingestão"]
-        cliente_api["cliente_api.py"]
-        extracao["extracao.py"]
-        banco["banco.py"]
-    end
-
-    BD[("SQLite<br/>bestiario_combate.db")]
-
-    subgraph nucleo["Núcleo"]
-        consultas["consultas.py"]
-        calculos["calculos.py"]
-    end
-
-    subgraph superficies["Superfícies"]
-        main["main.py<br/>menu no terminal"]
-        relatorios["relatorios.py"]
-        api["api/rotas.py<br/>JSON /api/v1"]
-        web["web/rotas.py<br/>HTML + Jinja2"]
-    end
-
-    Open5e --> cliente_api
-    cliente_api --> banco
-    extracao --> banco
-    calculos --> banco
-    banco --> BD
-
-    BD --> consultas
-    calculos --> consultas
-
-    consultas --> relatorios
-    consultas --> api
-    consultas --> web
-    consultas --> main
-    relatorios --> main
-    api -. "roteador incluído" .-> web
-    main -. "dispara sync" .-> cliente_api
-```
-
-O dado entra pela Open5e uma vez, é extraído e persistido em SQLite, e daí em
-diante **toda leitura passa por `consultas.py`**: terminal, JSON e HTML são três
-saídas do mesmo núcleo, e nenhuma delas escreve SQL.
-
-### Modelo de dados
+<details>
+<summary>Modelo de dados (8 tabelas)</summary>
 
 ```mermaid
 erDiagram
     monstros ||--o{ acoes : "tem"
-    monstros ||--o{ monstro_interacao_dano : "resiste a"
+    monstros ||--o{ monstro_interacao_dano : "reage a dano"
     monstros ||--o{ monstro_imunidade_condicao : "é imune a"
     monstros ||--o{ monstro_ambiente : "habita"
-    monstros ||--o{ monstro_pericia : "é proficiente em"
+    monstros ||--o{ monstro_pericia : "tem perícia"
     acoes ||--o{ ataques : "desfere"
     acoes ||--o{ efeitos : "impõe"
-
-    monstros {
-        string nome PK
-        string tipo
-        real nivel_desafio
-        int pontos_vida
-        int classe_armadura
-    }
-    acoes {
-        int id PK
-        string monstro_nome FK
-        string categoria
-        string nome_acao
-    }
-    ataques {
-        int id PK
-        int acao_id FK
-        string nome_ataque
-        int bonus_ataque
-        string dano_dado
-        real dano_medio
-    }
-    efeitos {
-        int id PK
-        int acao_id FK
-        int cd_resistencia
-        string atributo_resistencia
-        string condicao
-    }
-    monstro_interacao_dano {
-        int id PK
-        string monstro_nome FK
-        string tipo_dano
-        string relacao
-    }
-    monstro_imunidade_condicao {
-        int id PK
-        string monstro_nome FK
-        string condicao
-    }
-    monstro_ambiente {
-        int id PK
-        string monstro_nome FK
-        string ambiente
-    }
-    monstro_pericia {
-        int id PK
-        string monstro_nome FK
-        string pericia
-        int bonus
-    }
 ```
 
-Os diagramas mostram só os campos que identificam cada entidade — a lista
-completa de colunas vive em `bestiario/banco.py`.
-<!-- diagrama:fim -->
+A lista completa de colunas está em `bestiario/banco.py`. Os valores ficam em inglês, como vêm da API (`fire`, `dragon`, `prone`).
 
-## Estrutura do projeto
-
-```
-Bestiario_dEd_python/
-├── main.py                 # Ponto de entrada do terminal — menu interativo
-├── openapi.yaml            # Contrato da API, comparado ao gerado pelo código
-├── bestiario/              # Núcleo: domínio, dados e consulta (nada de web aqui)
-│   ├── cliente_api.py      # Comunicação HTTP com a API Open5e v2 (SRD 2014)
-│   ├── banco.py            # Schema SQLite e ingestão
-│   ├── extracao.py         # Extração de ataques e efeitos do texto (regex híbrida)
-│   ├── calculos.py         # Derivações puras: modificador, saves, média de dado
-│   ├── consultas.py        # Único lugar que lê o banco — query parametrizada
-│   ├── excecoes.py         # Erros de domínio (dimensão/filtro inválido)
-│   └── relatorios.py       # Relatórios do terminal — delegam a consultas.py
-├── api/                    # Superfície JSON — FastAPI, sem SQL próprio
-│   ├── rotas.py            # Os seis endpoints de /api/v1/
-│   ├── modelos.py          # Schemas Pydantic das respostas
-│   └── erros.py            # Tradução das exceções de domínio para RFC 7807
-├── web/                    # Superfície HTML — FastAPI + Jinja2, inclui a API
-│   ├── rotas.py            # Raiz, /relatorios, /pesquisar e /monstros
-│   ├── templates/          # base.html, as três abas e o bloco de ficha
-│   └── static/             # CSS com as fontes embutidas e a busca incremental
-├── tests/                  # Suíte pytest espelhando o pacote
-└── pyproject.toml          # Projeto e dependências gerenciados pelo uv
-```
-
-## Banco de dados
-
-Schema relacional normalizado de **8 tabelas**:
-
-- `monstros` — atributos, CA, PV, desafio, sentidos, testes de resistência,
-  deslocamento, alinhamento e idiomas.
-- `acoes` e `ataques` — uma linha por ataque, com acerto, alcance, dado, tipo e
-  média de dano.
-- `efeitos` — CD de resistência, condição imposta e área geométrica.
-- `monstro_interacao_dano`, `monstro_imunidade_condicao`, `monstro_ambiente`,
-  `monstro_pericia` — uma linha por valor, para que contagens e cruzamentos sejam
-  exatos.
-
-Os valores são guardados em **chaves canônicas em inglês** da API (`fire`, `dragon`,
-`prone`): tradução é camada de apresentação, não de armazenamento.
+</details>
 
 ## Testes
 
 ```bash
-uv run pytest -v
+uv run pytest
 ```
 
-307 testes. A suíte nunca chama a API de verdade nem toca o banco real — mocks
-apenas na fronteira HTTP, e a camada de consulta testada contra SQLite em memória
-com uma fixture própria.
+307 testes. Eles usam um banco de teste e não chamam a API de verdade.
 
-## Dependências
+## Limites
 
-| Pacote | Versão | Uso |
-|---|---|---|
-| requests | `>=2.32,<3.0` | Chamadas HTTP à API Open5e |
-| pandas | `>=2.2,<3.0` | Manipulação de dados nos relatórios |
-| tabulate | `>=0.9,<1.0` | Formatação de tabelas no terminal |
-| fastapi | `>=0.115,<1.0` | Servidor da API JSON e do site |
-| uvicorn | `>=0.32,<1.0` | Servidor ASGI |
-| jinja2 | `>=3.1,<4.0` | Templates HTML renderizados no servidor |
+- A média de dano conta só o dano principal. A mordida do Adult Red Dragon entra como 19, não 26.
+- CD, condição e área saem só da leitura do texto. Algum efeito pode escapar.
+- Tipos, condições e ambientes aparecem em inglês.
+- Há um `render.yaml` para publicar no Render, mas aqui não há link de uma versão no ar.
 
-Desenvolvimento: `pytest`, `httpx` (exigida pelo `TestClient`) e `pyyaml` (lê o
-`openapi.yaml` no teste de contrato).
+---
 
-## Destaques técnicos
-
-- **Extração híbrida** — o array estruturado da API v2 enumera os ataques (acerto e
-  alcance confiáveis), enquanto a regex sobre a descrição serve de gabarito para o
-  dano, cujo campo estruturado da v2 é notoriamente incorreto. Fallback ao
-  estruturado quando a regex não casa.
-- **Contrato verificado por teste** — a implementação é code-first com FastAPI, e um
-  teste compara o OpenAPI gerado com o `openapi.yaml` commitado. Documentação que
-  mente sobre a API quebra o build.
-- **SQL num lugar só** — `consultas.py` monta a query a partir de filtros nomeados
-  com lista branca, valida cada valor contra o vocabulário lido do banco, e ordena,
-  conta e pagina no próprio SQL. Filtro em tabela filha usa subconsulta `EXISTS`, e
-  não `JOIN`, porque `JOIN` multiplicaria linhas e estragaria contagem e média.
-- **Erro se divide por superfície, não por causa** — banco não sincronizado vira
-  página HTML com status 200 no site (é o estado inicial, não uma falha) e 503 em
-  RFC 7807 sob `/api/`. Quem decide é uma função só, registrada pelas duas entradas.
-- **Ingestão idempotente** — `INSERT OR REPLACE` no monstro e limpeza das linhas
-  filhas antes da reinserção, respeitando a ordem imposta pelas foreign keys.
-- **Sem etapa de build no front** — HTML no servidor, um arquivo CSS com as fontes
-  (Cinzel e EB Garamond, ambas SIL OFL) embutidas em base64, e um único JavaScript
-  opcional para as sugestões de busca.
-
-## Limitações conhecidas
-
-- A **média de dano agregada** conta apenas o dano primário. O Bite do Adult Red
-  Dragon entra como 19, não 26 — os 2d6 de fogo secundários ficam de fora. O valor
-  por ataque está correto no banco e a API publica os dois campos; a perda existe
-  só nos agregados (coluna de lista, comparação e faixa de resumo).
-- **Extração de efeitos é lossy por natureza** — CD de resistência, condição e área
-  não têm campo estruturado na API v2, então saem 100% de regex sobre a descrição.
-- **Interface em inglês nos valores** — tipos, condições e ambientes aparecem como
-  vêm da API (`dragon`, `prone`, `forest`). A tradução para português está planejada
-  como camada de apresentação, sem tocar o banco.
+<sub><a href="https://github.com/ArthurFigg">ver o perfil</a></sub>
